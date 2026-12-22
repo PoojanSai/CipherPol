@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile document for an authenticated VeriRadar user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "User email address (private PII)."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "pro"],
+          "description": "Account tier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "plan", "createdAt", "updatedAt"]
+    },
+    "VerificationAnalysis": {
+      "title": "VerificationAnalysis",
+      "description": "Completed multimodal misinformation detection and fact verification report saved in a user's private archive.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique analysis report identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the report owner."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed"],
+          "description": "Terminal status of the saved verification report."
+        },
+        "inputCombination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Combination of inputs submitted (e.g. image_caption, url_only, image_url_caption)."
+        },
+        "modality": {
+          "type": "string",
+          "enum": ["image", "video", "text", "url", "multimodal"],
+          "description": "Primary modality label for archive filtering."
+        },
+        "contentLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Short human-readable subject line for archive lists."
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["TRUE", "MISLEADING", "FALSE", "INSUFFICIENT EVIDENCE"],
+          "description": "Primary authenticity classification."
+        },
+        "verdictHeadline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220,
+          "description": "Concise human-readable verdict headline."
+        },
+        "evidenceSupportScore": {
+          "type": "number",
+          "description": "Evidence-support score from 0 to 100 based on evidence quality and consistency."
+        },
+        "confidenceLevel": {
+          "type": "string",
+          "enum": ["High", "Medium", "Low"],
+          "description": "Calibrated confidence level."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000,
+          "description": "Executive explanation of the verification result."
+        },
+        "submittedText": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Optional submitted caption or factual text."
+        },
+        "submittedUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "Optional submitted webpage URL."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Optional compact preview thumbnail data URL or image URL."
+        },
+        "reportData": {
+          "type": "object",
+          "description": "Structured nested findings map (imageAnalysis, captionAnalysis, crossVerification, urlAnalysis, claims, supportingEvidence, contradictingEvidence, groundedSources, metadataFindings, limitations)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the report was archived."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "status",
+        "inputCombination",
+        "modality",
+        "contentLabel",
+        "verdict",
+        "verdictHeadline",
+        "evidenceSupportScore",
+        "confidenceLevel",
+        "summary",
+        "reportData",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles, accessible strictly by the owning authenticated user."
+    },
+    "/users/{userId}/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/VerificationAnalysis" },
+      "description": "Private verification reports archived under the owning user's document."
+    }
+  }
+}

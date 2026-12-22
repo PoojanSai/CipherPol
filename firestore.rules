@@ -1,0 +1,168 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation Blueprint: UserProfile (synced with firebase-blueprint.json)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.plan in ['free', 'pro']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: VerificationAnalysis (synced with firebase-blueprint.json)
+    function isValidAnalysis(data, userId, analysisId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'status',
+          'inputCombination',
+          'modality',
+          'contentLabel',
+          'verdict',
+          'verdictHeadline',
+          'evidenceSupportScore',
+          'confidenceLevel',
+          'summary',
+          'reportData',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'status',
+          'inputCombination',
+          'modality',
+          'contentLabel',
+          'verdict',
+          'verdictHeadline',
+          'evidenceSupportScore',
+          'confidenceLevel',
+          'summary',
+          'submittedText',
+          'submittedUrl',
+          'thumbnailUrl',
+          'reportData',
+          'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == analysisId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.status == 'completed'
+        && data.inputCombination is string && data.inputCombination.size() >= 1 && data.inputCombination.size() <= 64
+        && data.modality in ['image', 'video', 'text', 'url', 'multimodal']
+        && data.contentLabel is string && data.contentLabel.size() >= 1 && data.contentLabel.size() <= 200
+        && data.verdict in ['TRUE', 'MISLEADING', 'FALSE', 'INSUFFICIENT EVIDENCE']
+        && data.verdictHeadline is string && data.verdictHeadline.size() >= 1 && data.verdictHeadline.size() <= 220
+        && data.evidenceSupportScore is number && data.evidenceSupportScore >= 0 && data.evidenceSupportScore <= 100
+        && data.confidenceLevel in ['High', 'Medium', 'Low']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 3000
+        && (!('submittedText' in data) || (data.submittedText is string && data.submittedText.size() <= 4000))
+        && (!('submittedUrl' in data) || (data.submittedUrl is string && data.submittedUrl.size() <= 2048))
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 65000))
+        && data.reportData is map && data.reportData.size() <= 30
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (PII Isolated, Owner-Only)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update display name
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ||
+          // Action: Toggle plan preview
+          incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'updatedAt'])
+          ||
+          // Action: Combined profile update
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'plan', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // Subcollection: /users/{userId}/analyses/{analysisId}
+      match /analyses/{analysisId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && isValidAnalysis(incoming(), userId, analysisId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        // Archived verification reports are terminal and immutable once saved
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

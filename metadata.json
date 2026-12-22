@@ -1,0 +1,6 @@
+{
+  "name": "VeriRadar",
+  "description": "AI-Powered Multimodal Misinformation Detection and Fact Verification System for images, videos, text claims, and web articles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
